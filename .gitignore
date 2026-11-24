@@ -11,6 +11,10 @@
 .env
 .env.*
 !.env.example
+/server/data/*.db
+/server/data/*.db-shm
+/server/data/*.db-wal
+/public/uploads/products/
 
 # Node
 /node_modules

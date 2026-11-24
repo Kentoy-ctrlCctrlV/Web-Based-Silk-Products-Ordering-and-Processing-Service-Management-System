@@ -1,9 +1,17 @@
-﻿html, body {
+:root {
+  --silk-cream: #FFFDD0;
+  --silk-ivory: #fffef3;
+  --silk-gold: #9b7535;
+  --silk-brown: #563d1e;
+  --silk-ink: #302719;
+}
+
+html, body {
   margin: 0;
   min-height: 100%;
-  background: #f5f0e6;
-  color: #1d2c22;
-  font-family: Inter, 'Segoe UI', sans-serif;
+  background: var(--silk-cream);
+  color: var(--silk-ink);
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
 }
 
 a {

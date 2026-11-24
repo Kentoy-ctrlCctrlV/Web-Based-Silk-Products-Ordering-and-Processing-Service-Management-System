@@ -67,6 +67,18 @@ export interface OrderItem {
   unitPrice: number;
 }
 
+export interface CartItem {
+  product_id: string;
+  quantity: number;
+  name: string;
+  description: string;
+  category: string;
+  image: string | null;
+  price: number | null;
+  unit: string;
+  availability: number | null;
+}
+
 export interface StatusEvent {
   status: OrderStatus;
   label: string;

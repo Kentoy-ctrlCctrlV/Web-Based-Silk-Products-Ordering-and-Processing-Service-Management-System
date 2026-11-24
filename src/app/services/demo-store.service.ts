@@ -1,5 +1,7 @@
 ﻿import { Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
+import { HttpClient } from '@angular/common/http';
+import { inject } from '@angular/core';
 
 import { demoAuditLogs, demoCocoonRecords, demoDeliveries, demoInventory, demoNotifications, demoOrders, demoProducts, demoSilkwormBatches, demoUsers } from '../demo-data';
 import {

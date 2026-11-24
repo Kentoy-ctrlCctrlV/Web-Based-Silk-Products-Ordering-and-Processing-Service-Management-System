@@ -1,4 +1,4 @@
-# AI Web-Based Silk Products Ordering and Processing Service Management System
+# SILKMART - Web-Based Silk Products Ordering and Processing Service Management System
 
 This repository contains a production-oriented prototype for a silk products ordering and processing management system for a PTRI-like operations context. It is designed to demonstrate secure workflows, staff/admin controls, catalog governance, and order processing for a textile enterprise and is intentionally implemented without claiming official PTRI endorsement, approval, or brand use beyond what is explicitly authorized in the repository.
 
@@ -8,6 +8,7 @@ Important: this application is not a launch-ready public PTRI service and must n
 
 The system supports:
 - Customer browsing and order request workflows.
+- Customer carts, company details at checkout, order submission, and inventory reservation.
 - Staff order review, stock checks, delivery scheduling, and inventory operations.
 - Administrative controls with role-based access and audit-minded operations.
 - Catalog management that keeps unverified product records hidden from customers.
@@ -18,7 +19,7 @@ The system supports:
 - Frontend: Angular 22 with standalone components and route-based pages.
 - Backend: Express API with JWT-based authorization and domain validation.
 - Validation: Zod request schemas and server-side domain checks.
-- Data model: typed TypeScript domain model and in-memory/demo persistence for prototyping.
+- Data model: typed TypeScript domain model with SQLite-backed user, catalog, cart, and order persistence.
 - Test coverage: domain-level validation tests for order transitions, stock handling, and catalog publication rules.
 
 ## Current status and production blockers
@@ -53,6 +54,8 @@ npm start
 npm run server
 ```
 
+Customer purchasing requires an authenticated customer account. Customers can add published products to a persistent cart, provide company and delivery contact details, and submit an order request. Submission reserves the requested inventory and clears the cart. No payment is processed by the current checkout.
+
 4. Verify backend tests:
 
 ```bash
@@ -68,21 +71,50 @@ npm run build:server
 
 ## Environment variables
 
-Create a local `.env` file in the project root before deploying or testing with real credentials.
+Copy `.env.example` to `.env` in the project root, then set real configuration values before starting the API.
 
 Example:
 
 ```env
 PORT=4000
+FRONTEND_ORIGIN=http://127.0.0.1:4200
+PUBLIC_API_ORIGIN=http://127.0.0.1:4000
+DATABASE_PATH=./server/data/silkmart.db
 JWT_SECRET=replace-with-a-long-random-secret
-NODE_ENV=development
+GOOGLE_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
+AUTHORIZED_GOOGLE_DOMAINS=your-authorized-institutional-domain.gov.ph
 ```
 
 Do not commit production secrets or private credentials. Keep all deployment credentials in environment variables or an approved managed secrets service.
 
+### Google OAuth configuration
+
+The backend supports legitimate Google Identity Services authentication.
+
+1. In Google Cloud Console, create or select a project.
+2. Configure an OAuth consent screen for the institution's approved organization.
+3. Create a Web OAuth 2.0 client.
+4. Add `http://127.0.0.1:4200` and any deployed frontend origin to Authorized JavaScript origins.
+5. Copy `.env.example` to `.env` and set these server environment variables:
+
+```env
+GOOGLE_CLIENT_ID=your-google-web-client-id.apps.googleusercontent.com
+AUTHORIZED_GOOGLE_DOMAINS=your-authorized-institutional-domain.gov.ph
+FRONTEND_ORIGIN=http://127.0.0.1:4200
+JWT_SECRET=replace-with-a-long-random-secret
+DATABASE_PATH=./server/data/silkmart.db
+PORT=4000
+```
+
+Both Google variables are required to enable Google sign-in. Only verified accounts at domains listed in
+`AUTHORIZED_GOOGLE_DOMAINS` can sign in. Use the actual domains approved by the institution; do not assume
+PTRI or DOST email domains without confirmation. The same Google Web Client ID is used by the backend to
+verify ID tokens and by the frontend to render Google's official sign-in button. Restart the backend after
+editing `.env`.
+
 ## Database, persistence, and schema notes
 
-The repository includes a server-side data model and schema groundwork for catalog records and user records. The current local implementation is intentionally prototype-oriented and uses a memory-backed/mock persistence layer to keep the app functional without exposing fake operational data as production facts.
+The local backend stores users, catalog records, carts, and orders in SQLite at `server/data/silkmart.db` by default. Local database files and staff-uploaded product images are excluded from Git; use a persistent volume or managed storage for deployments.
 
 For production, use a managed database with migrations, backups, and retention controls. A production deployment should include:
 - Postgres, MySQL, or another managed relational database.
