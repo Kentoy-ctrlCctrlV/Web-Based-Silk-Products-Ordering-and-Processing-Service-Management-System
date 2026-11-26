@@ -21,7 +21,22 @@ export interface UserProfile {
   role: UserRole;
   phone: string;
   address: string;
+  companyName?: string;
+  companyAddress?: string;
+  companyContactName?: string;
+  companyEmail?: string;
+  companyPhone?: string;
   createdAt: string;
+}
+
+export interface CustomerRegistrationInput {
+  name: string;
+  email: string;
+  password: string;
+  companyName: string;
+  companyAddress: string;
+  companyEmail: string;
+  companyPhone: string;
 }
 
 export interface CatalogSourceRecord {
@@ -96,6 +111,11 @@ export interface OrderRecord {
   requestedDeliveryDate: string;
   confirmedDeliveryDate?: string;
   deliveryLocation: string;
+  companyName?: string;
+  companyAddress?: string;
+  companyContactName?: string;
+  companyEmail?: string;
+  companyPhone?: string;
   notes: string;
   items: OrderItem[];
   staffReason?: string;

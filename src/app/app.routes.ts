@@ -12,6 +12,7 @@ import {
   LandingPage,
   LoginPage,
   SilkwormPage,
+  SignUpPage,
   StaffDashboardPage,
   StaffOrderDetailPage,
 } from './pages/silk-pages';
@@ -22,6 +23,7 @@ export const routes: Routes = [
   { path: 'catalog', component: CatalogPage },
   { path: 'catalog/:id', component: CatalogDetailPage },
   { path: 'login', component: LoginPage },
+  { path: 'signup', component: SignUpPage },
   { path: 'checkout', component: CheckoutPage, canActivate: [CustomerGuard] },
   { path: 'customer', component: CustomerDashboardPage, canActivate: [CustomerGuard] },
   { path: 'customer/order/:id', component: CustomerOrderDetailPage, canActivate: [CustomerGuard] },

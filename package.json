@@ -8,6 +8,7 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "server": "tsx server/src/index.ts",
+    "provision:admins": "tsx server/src/provision-admins.ts",
     "build:server": "tsc -p server/tsconfig.json",
     "test:backend": "vitest run"
   },

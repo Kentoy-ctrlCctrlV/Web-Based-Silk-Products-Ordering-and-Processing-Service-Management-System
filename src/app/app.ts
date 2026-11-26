@@ -13,6 +13,7 @@ import { DemoAuthService } from './services/auth.service';
 })
 export class App {
   private readonly authService = inject(DemoAuthService);
+  isMobileNavOpen = false;
 
   get currentUser() {
     return this.authService.currentUser;
@@ -31,6 +32,15 @@ export class App {
   }
 
   signOut(): void {
+    this.closeMobileNav();
     this.authService.signOut();
+  }
+
+  toggleMobileNav(): void {
+    this.isMobileNavOpen = !this.isMobileNavOpen;
+  }
+
+  closeMobileNav(): void {
+    this.isMobileNavOpen = false;
   }
 }

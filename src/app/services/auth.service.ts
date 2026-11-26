@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, firstValueFrom } from 'rxjs';
 import { Router } from '@angular/router';
-import { UserProfile } from '../models';
+import { CustomerRegistrationInput, UserProfile } from '../models';
 
 @Injectable({ providedIn: 'root' })
 export class DemoAuthService {
@@ -31,6 +31,12 @@ export class DemoAuthService {
 
   async signIn(email:string,password:string): Promise<UserProfile> {
     const result = await firstValueFrom(this.http.post<{token:string;user:UserProfile}>(`${this.apiUrl}/api/auth/login`, {email,password}));
+    this.saveSession(result.token,result.user);
+    return result.user;
+  }
+
+  async signUp(input:CustomerRegistrationInput): Promise<UserProfile> {
+    const result = await firstValueFrom(this.http.post<{token:string;user:UserProfile}>(`${this.apiUrl}/api/auth/register`, input));
     this.saveSession(result.token,result.user);
     return result.user;
   }

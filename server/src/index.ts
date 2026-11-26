@@ -10,10 +10,11 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { isValidOrderTransition } from './domain';
 import {
-  clearCart, db, findCatalogItemById, getCart, getUserByEmail, getUserById,
+  clearCart, createCustomerUser, db, findCatalogItemById, getCart, getUserByEmail, getUserById,
   createCatalogDraft, listAllCatalogForStaff, listPublishedCatalog, updateCartItem, updateCatalogStatus,
   upsertGoogleUser,
 } from './store';
+import type { UserRecord } from './domain';
 
 dotenv.config();
 type AuthRequest=Request&{user?:{sub:string;role:'customer'|'staff'|'admin';email:string}};
@@ -51,6 +52,35 @@ app.get('/api/auth/google/config',(_req,res)=>res.json({
 
 const issueToken=(user:{id:string;role:'customer'|'staff'|'admin';email:string})=>jwt.sign(
   {sub:user.id,role:user.role,email:user.email},secret,{expiresIn:'8h'});
+const publicUser=(user:UserRecord)=>({
+  id:user.id,name:user.name,email:user.email,role:user.role,phone:user.phone,address:user.address,
+  companyName:user.companyName,companyAddress:user.companyAddress,
+  companyContactName:user.companyContactName,companyEmail:user.companyEmail,companyPhone:user.companyPhone,
+});
+
+app.post('/api/auth/register',(req,res)=>{
+  const parsed=z.object({
+    name:z.string().trim().min(2).max(120),
+    email:z.string().trim().email().max(254),
+    password:z.string().min(8).max(128),
+    companyName:z.string().trim().min(2).max(160),
+    companyAddress:z.string().trim().min(5).max(500),
+    companyEmail:z.string().trim().email().max(254),
+    companyPhone:z.string().trim().min(7).max(32),
+  }).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:'Enter valid account and company details.'});
+  const user=createCustomerUser({
+    name:parsed.data.name,
+    email:parsed.data.email.toLowerCase(),
+    passwordHash:bcrypt.hashSync(parsed.data.password,12),
+    companyName:parsed.data.companyName,
+    companyAddress:parsed.data.companyAddress,
+    companyEmail:parsed.data.companyEmail.toLowerCase(),
+    companyPhone:parsed.data.companyPhone,
+  });
+  if(!user) return res.status(409).json({error:'An account with this email already exists.'});
+  return res.status(201).json({token:issueToken(user),user:publicUser(user)});
+});
 
 const requireAuth=(req:Request,res:Response,next:NextFunction)=>{
   const r=req as AuthRequest;
@@ -66,7 +96,7 @@ app.post('/api/auth/login',(req,res)=>{
   const user=getUserByEmail(parsed.data.email);
   if(!user?.passwordHash||!bcrypt.compareSync(parsed.data.password,user.passwordHash))
     return res.status(401).json({error:'Invalid email or password.'});
-  return res.json({token:issueToken(user),user:{id:user.id,name:user.name,email:user.email,role:user.role}});
+  return res.json({token:issueToken(user),user:publicUser(user)});
 });
 
 app.post('/api/auth/google',async(req,res)=>{
@@ -85,14 +115,14 @@ app.post('/api/auth/google',async(req,res)=>{
         return res.status(403).json({error:'This Google account is outside the authorized institutional domains.'});
     }
     const user=upsertGoogleUser({sub:payload.sub,name:payload.name||payload.email,email:payload.email});
-    return res.json({token:issueToken(user),user:{id:user.id,name:user.name,email:user.email,role:user.role}});
+    return res.json({token:issueToken(user),user:publicUser(user)});
   } catch { return res.status(401).json({error:'Google authentication could not be verified.'}); }
 });
 
 app.get('/api/me',requireAuth,(req:AuthRequest,res)=>{
   const user=getUserById(req.user!.sub);
   if(!user) return res.status(401).json({error:'User not found.'});
-  return res.json({id:user.id,name:user.name,email:user.email,role:user.role,phone:user.phone,address:user.address});
+  return res.json(publicUser(user));
 });
 
 app.post('/api/catalog/upload-image',requireAuth,(req:AuthRequest,res)=>{
@@ -227,12 +257,22 @@ app.post('/api/orders',requireAuth,(req:AuthRequest,res)=>{
       }
       const id=`ORD-${Date.now().toString(36).toUpperCase()}`;
       const user=getUserById(req.user!.sub)!;
+      const submittedAt=new Date().toISOString();
+      db.prepare(`UPDATE users SET phone=?,address=?,company_name=?,company_address=?,
+        company_contact_name=?,company_email=?,company_phone=? WHERE id=?`).run(
+        parsed.data.companyPhone,parsed.data.companyAddress,parsed.data.companyName,
+        parsed.data.companyAddress,parsed.data.companyContactName,parsed.data.companyEmail.toLowerCase(),
+        parsed.data.companyPhone,user.id,
+      );
       db.prepare(`INSERT INTO orders(id,customer_id,customer_name,status,submitted_at,requested_delivery_date,
         delivery_location,notes,company_name,company_address,company_contact_name,company_email,company_phone)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,user.id,user.name,'Pending',new Date().toISOString(),
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,user.id,user.name,'Pending',submittedAt,
           parsed.data.requestedDeliveryDate,parsed.data.deliveryLocation,parsed.data.notes??'',
           parsed.data.companyName,parsed.data.companyAddress,parsed.data.companyContactName,
           parsed.data.companyEmail,parsed.data.companyPhone);
+      db.prepare(`INSERT INTO order_status_history(order_id,status,label,timestamp,note,actor)
+        VALUES(?,?,?,?,?,?)`).run(id,'Pending','Order request submitted',submittedAt,
+          'Your request is waiting for staff review.',user.name);
       const itemInsert=db.prepare(`INSERT INTO order_items(order_id,product_id,product_name,product_description,quantity,unit_price)
         VALUES(?,?,?,?,?,?)`);
       for(const row of cart){
@@ -246,24 +286,79 @@ app.post('/api/orders',requireAuth,(req:AuthRequest,res)=>{
   } catch(error) { return res.status(409).json({error:error instanceof Error?error.message:'Order could not be submitted.'}); }
 });
 
+const getOrderDetails=(order:any)=>{
+  const items=db.prepare('SELECT * FROM order_items WHERE order_id=?').all(order.id) as any[];
+  const statusHistory=db.prepare(`SELECT status,label,timestamp,note,actor FROM order_status_history
+    WHERE order_id=? ORDER BY id`).all(order.id) as any[];
+  return {
+    id:order.id,
+    customerId:order.customer_id,
+    customerName:order.customer_name,
+    status:order.status,
+    submittedAt:order.submitted_at,
+    requestedDeliveryDate:order.requested_delivery_date,
+    deliveryLocation:order.delivery_location,
+    companyName:order.company_name??'',
+    companyAddress:order.company_address??'',
+    companyContactName:order.company_contact_name??'',
+    companyEmail:order.company_email??'',
+    companyPhone:order.company_phone??'',
+    notes:order.notes??'',
+    staffReason:order.staff_reason??'',
+    items:items.map(item=>({
+      productId:item.product_id,
+      productName:item.product_name,
+      quantity:item.quantity,
+      unitPrice:item.unit_price,
+    })),
+    statusHistory:statusHistory.map(event=>({
+      status:event.status,
+      label:event.label,
+      timestamp:event.timestamp,
+      note:event.note||undefined,
+      actor:event.actor,
+    })),
+  };
+};
+
 app.get('/api/orders',requireAuth,(req:AuthRequest,res)=>{
   const role=req.user!.role;
   const rows=role==='admin'||role==='staff'
     ?db.prepare('SELECT * FROM orders ORDER BY submitted_at DESC').all()
     :db.prepare('SELECT * FROM orders WHERE customer_id=? ORDER BY submitted_at DESC').all(req.user!.sub);
-  return res.json((rows as any[]).map(order=>({...order,items:db.prepare('SELECT * FROM order_items WHERE order_id=?').all(order.id)})));
+  return res.json((rows as any[]).map(getOrderDetails));
+});
+
+app.get('/api/orders/:id',requireAuth,(req:AuthRequest,res)=>{
+  const orderId=Array.isArray(req.params.id)?req.params.id[0]:req.params.id;
+  const order=db.prepare('SELECT * FROM orders WHERE id=?').get(orderId) as any;
+  if(!order||(!['staff','admin'].includes(req.user!.role)&&order.customer_id!==req.user!.sub))
+    return res.status(404).json({error:'Order not found.'});
+  return res.json(getOrderDetails(order));
 });
 
 app.post('/api/orders/:id/status',requireAuth,(req:AuthRequest,res)=>{
   if(!['staff','admin'].includes(req.user!.role)) return res.status(403).json({error:'Staff or administrator access required.'});
-  const parsed=z.object({nextStatus:z.enum(['Confirmed','Processing','Ready','Scheduled','Completed','Rejected','Cancelled'])}).safeParse(req.body);
+  const parsed=z.object({
+    nextStatus:z.enum(['Confirmed','Processing','Ready','Scheduled','Completed','Rejected','Cancelled']),
+    note:z.string().trim().max(1000).optional(),
+  }).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:'Invalid order status.'});
   const orderId=Array.isArray(req.params.id)?req.params.id[0]:req.params.id;
   const order=db.prepare('SELECT * FROM orders WHERE id=?').get(orderId) as any;
   if(!order) return res.status(404).json({error:'Order not found.'});
   if(!isValidOrderTransition(order.status,parsed.data.nextStatus)) return res.status(409).json({error:'Invalid order transition.'});
-  db.prepare('UPDATE orders SET status=? WHERE id=?').run(parsed.data.nextStatus,order.id);
-  return res.json({id:order.id,status:parsed.data.nextStatus});
+  const timestamp=new Date().toISOString();
+  db.transaction(()=>{
+    db.prepare('UPDATE orders SET status=?,staff_reason=? WHERE id=?')
+      .run(parsed.data.nextStatus,parsed.data.note??'',order.id);
+    db.prepare(`INSERT INTO order_status_history(order_id,status,label,timestamp,note,actor)
+      VALUES(?,?,?,?,?,?)`).run(order.id,parsed.data.nextStatus,
+        `Order status updated to ${parsed.data.nextStatus}`,timestamp,parsed.data.note??'',
+        req.user!.role==='admin'?'Administrator':'Staff');
+  })();
+  const updated=db.prepare('SELECT * FROM orders WHERE id=?').get(order.id) as any;
+  return res.json(getOrderDetails(updated));
 });
 
 const port=Number(process.env.PORT??4000);

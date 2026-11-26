@@ -3,12 +3,13 @@ import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, inject, NgZone
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
 import { DemoAuthService } from '../services/auth.service';
 import { SilkMartDemoService } from '../services/demo-store.service';
-import { CartItem, OrderStatus, Product } from '../models';
+import { CartItem, CustomerRegistrationInput, OrderRecord, OrderStatus, Product } from '../models';
+import { OrdersService } from '../services/orders.service';
 
 @Component({
   selector: 'app-landing-page',
@@ -112,60 +113,120 @@ import { CartItem, OrderStatus, Product } from '../models';
   styles: [`
     .hero {
       display: grid;
-      grid-template-columns: 1.2fr 0.8fr;
-      gap: 2rem;
+      grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+      gap: clamp(2rem, 6vw, 5rem);
       align-items: center;
-      padding: 2.5rem 0 1rem;
+      padding: clamp(2rem, 5vw, 4rem) 0 1.5rem;
     }
     .hero-copy h1 {
-      font-size: clamp(2.5rem, 4vw, 4rem);
-      margin: 0.5rem 0 1rem;
+      max-width: 13ch;
+      margin: 0.55rem 0 1rem;
+      color: var(--silk-forest-deep);
+      font-size: clamp(2.5rem, 5vw, 4.1rem);
+      letter-spacing: -0.05em;
+      line-height: 1.04;
+    }
+    .hero-copy > p {
+      max-width: 58ch;
+      color: var(--silk-muted);
+      font-size: 1.05rem;
+      line-height: 1.75;
     }
     .cta-row {
       display: flex;
-      gap: 0.8rem;
-      margin-top: 1.3rem;
+      gap: 0.7rem;
+      margin-top: 1.5rem;
       flex-wrap: wrap;
+    }
+    .hero-card .card-surface {
+      padding: clamp(1.3rem, 3vw, 2rem);
+      border: 1px solid rgb(255 255 255 / 12%);
+      border-radius: 1.4rem;
+      background: linear-gradient(145deg, #315f47, #1d4332);
+      box-shadow: 0 22px 50px rgb(34 66 47 / 18%);
+      color: white;
+    }
+    .hero-card h3 {
+      margin: 1rem 0 0;
+      color: white;
+      font-size: 1.3rem;
+    }
+    .status-pill {
+      display: inline-flex;
+      padding: 0.35rem 0.65rem;
+      border: 1px solid rgb(255 255 255 / 22%);
+      border-radius: 999px;
+      background: rgb(255 255 255 / 10%);
+      color: #e8d7a8;
+      font-size: 0.72rem;
+      font-weight: 750;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
     }
     .metric-columns {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 0.8rem;
+      gap: 0.65rem;
       margin-top: 1rem;
     }
     .metric-columns div {
       display: flex;
       flex-direction: column;
-      gap: 0.3rem;
-      background: #f6f3eb;
-      padding: 0.8rem 0.7rem;
-      border-radius: 12px;
+      gap: 0.4rem;
+      padding: 0.85rem 0.7rem;
+      border: 1px solid rgb(255 255 255 / 13%);
+      border-radius: 0.8rem;
+      background: rgb(255 255 255 / 9%);
     }
     .metric-columns strong {
-      font-size: 1.8rem;
+      color: white;
+      font-size: 1.75rem;
+      line-height: 1;
+    }
+    .metric-columns span {
+      color: rgb(255 255 255 / 78%);
+      font-size: 0.75rem;
     }
     .feature-block, .info-grid {
-      margin-top: 2.5rem;
+      margin-top: clamp(2.5rem, 5vw, 4rem);
+    }
+    .feature-block .section-header {
+      align-items: end;
+      margin-bottom: 1.2rem;
+    }
+    @media (max-width: 720px) {
+      .feature-block .section-header {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 0.3rem;
+      }
     }
     .product-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 1.2rem;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+      gap: 1rem;
     }
     .product-card {
-      background: rgba(255,255,255,0.8);
-      border: 1px solid rgba(44, 81, 58, 0.12);
-      border-radius: 18px;
+      border: 1px solid var(--silk-border);
+      border-radius: 1rem;
+      background: var(--silk-surface);
+      box-shadow: 0 5px 18px rgb(36 57 43 / 5%);
       overflow: hidden;
+      transition: transform 160ms ease, box-shadow 160ms ease;
+    }
+    .product-card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 28px rgb(36 57 43 / 10%);
     }
     .product-card img {
       width: 100%;
-      height: 220px;
+      height: 210px;
       object-fit: cover;
       display: block;
+      background: var(--silk-surface-soft);
     }
     .product-body {
-      padding: 1rem;
+      padding: 1.15rem;
     }
     .tag-row, .product-meta {
       display: flex;
@@ -174,30 +235,57 @@ import { CartItem, OrderStatus, Product } from '../models';
       gap: 0.7rem;
     }
     .tag-row {
-      font-size: 0.72rem;
-      color: #446a52;
-      margin-bottom: 0.8rem;
+      margin-bottom: 0.75rem;
+      color: var(--silk-muted);
+      font-size: 0.74rem;
+    }
+    .product-body h3 {
+      margin-bottom: 0.45rem;
+      font-size: 1.12rem;
+    }
+    .product-body p {
+      color: var(--silk-muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+    .product-meta strong {
+      color: var(--silk-forest);
+    }
+    .product-meta a {
+      font-size: 0.88rem;
+      font-weight: 750;
     }
     .info-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 1.2rem;
+      gap: 1rem;
     }
     .info-panel {
-      background: rgba(255,255,255,0.8);
-      border: 1px solid rgba(44,81,58,0.12);
-      border-radius: 18px;
-      padding: 1.2rem 1.3rem;
+      padding: 1.35rem;
+      border: 1px solid var(--silk-border);
+      border-radius: 1rem;
+      background: var(--silk-surface);
+      box-shadow: 0 5px 18px rgb(36 57 43 / 4%);
+    }
+    .info-panel h3 {
+      margin-bottom: 0.4rem;
+      font-size: 1.15rem;
     }
     .info-panel ol, .info-panel ul {
       margin: 1rem 0 0;
       padding-left: 1.2rem;
-      line-height: 1.8;
+      color: var(--silk-muted);
+      line-height: 1.9;
     }
     @media (max-width: 800px) {
-      .hero, .product-grid, .info-grid {
+      .hero, .info-grid {
         grid-template-columns: 1fr;
       }
+      .hero-card { max-width: 520px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .product-card { transition: none; }
+      .product-card:hover { transform: none; }
     }
   `],
 })
@@ -542,7 +630,7 @@ export class CatalogPage implements OnInit {
             <article class="draft-card">
               <div class="draft-header">
                 <strong>{{ item.name }}</strong>
-                <span class="status-badge">{{ item.status }}</span>
+                <span [class]="'status-badge status-' + item.status.toLowerCase()">{{ item.status }}</span>
               </div>
               <p>{{ item.description }}</p>
               <ul>
@@ -959,7 +1047,7 @@ export class CatalogDetailPage implements OnInit {
 @Component({
   selector: 'app-login-page',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule],
+  imports: [CommonModule, ReactiveFormsModule, RouterLink],
   template: `
     <section class="auth-layout">
       <div class="auth-panel">
@@ -982,6 +1070,7 @@ export class CatalogDetailPage implements OnInit {
           @if (errorMessage) {<div class="error-box">{{ errorMessage }}</div>}
           <button class="btn btn-primary full" type="submit" [disabled]="loginForm.invalid">Sign in</button>
         </form>
+        <p class="auth-switch">New to SilkMart? <a routerLink="/signup">Create a customer account</a></p>
       </div>
       <div class="auth-panel alt-panel">
         <span class="eyebrow">Account access</span>
@@ -1130,6 +1219,148 @@ export class LoginPage implements AfterViewInit {
 }
 
 @Component({
+  selector: 'app-sign-up-page',
+  standalone: true,
+  imports: [CommonModule, ReactiveFormsModule, RouterLink],
+  template: `
+    <section class="signup-shell">
+      <header class="signup-heading">
+        <span class="eyebrow">Customer registration</span>
+        <h1>Create your account</h1>
+        <p>Save your company details once, then review them at checkout whenever you order.</p>
+      </header>
+
+      <form class="signup-form" [formGroup]="registrationForm" (ngSubmit)="register()">
+        <fieldset>
+          <legend>Your account</legend>
+          <div class="field-grid">
+            <label>
+              Full name
+              <input formControlName="name" autocomplete="name" required />
+            </label>
+            <label>
+              Email address
+              <input formControlName="email" type="email" autocomplete="email" required />
+            </label>
+          </div>
+          <label>
+            Password
+            <input formControlName="password" type="password" autocomplete="new-password" minlength="8" required />
+            <small>Use at least 8 characters.</small>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Company details</legend>
+          <label>
+            Company name
+            <input formControlName="companyName" autocomplete="organization" required />
+          </label>
+          <label>
+            Company address
+            <textarea formControlName="companyAddress" autocomplete="street-address" rows="3" required></textarea>
+          </label>
+          <div class="field-grid">
+            <label>
+              Company email
+              <input formControlName="companyEmail" type="email" autocomplete="email" required />
+            </label>
+            <label>
+              Company phone
+              <input formControlName="companyPhone" type="tel" autocomplete="tel" required />
+            </label>
+          </div>
+        </fieldset>
+
+        @if (errorMessage) { <div class="error-box" role="alert">{{ errorMessage }}</div> }
+        <button class="btn btn-primary full" type="submit" [disabled]="registrationForm.invalid || isSubmitting">
+          {{ isSubmitting ? 'Creating account...' : 'Create customer account' }}
+        </button>
+        <p class="auth-switch">Already registered? <a routerLink="/login">Sign in</a></p>
+        <p class="account-note">Customer registration does not grant staff or administrator access.</p>
+      </form>
+    </section>
+  `,
+  styles: [`
+    .signup-shell {
+      width: min(100%, 760px);
+      margin: 0 auto;
+      padding: clamp(1.25rem, 4vw, 2.5rem);
+      border: 1px solid var(--silk-border);
+      border-radius: 1.25rem;
+      background: var(--silk-surface);
+      box-shadow: 0 12px 36px rgb(36 57 43 / 7%);
+    }
+    .signup-heading { margin-bottom: 1.5rem; }
+    .signup-heading p { max-width: 58ch; margin: 0.75rem 0 0; color: var(--silk-muted); }
+    .signup-form, fieldset { display: grid; gap: 1rem; }
+    fieldset {
+      min-width: 0;
+      margin: 0;
+      padding: 1.15rem;
+      border: 1px solid var(--silk-border);
+      border-radius: 0.9rem;
+    }
+    legend { padding: 0 0.45rem; color: var(--silk-forest); font-weight: 750; }
+    .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; }
+    label { display: grid; gap: 0.4rem; color: var(--silk-ink); font-size: 0.9rem; font-weight: 650; }
+    input, textarea {
+      width: 100%;
+      padding: 0.75rem 0.85rem;
+      border: 1px solid var(--silk-border-strong);
+      border-radius: 0.65rem;
+      background: var(--silk-surface);
+      color: var(--silk-ink);
+    }
+    textarea { resize: vertical; }
+    label small, .account-note { color: var(--silk-muted); font-size: 0.8rem; font-weight: 400; }
+    .auth-switch, .account-note { margin: 0; text-align: center; }
+    .auth-switch a { color: var(--silk-forest); font-weight: 750; text-decoration: underline; text-underline-offset: 0.15em; }
+    @media (max-width: 600px) {
+      .field-grid { grid-template-columns: 1fr; }
+      fieldset { padding: 1rem; }
+    }
+  `],
+})
+export class SignUpPage {
+  private readonly fb = inject(FormBuilder);
+  private readonly authService = inject(DemoAuthService);
+  private readonly router = inject(Router);
+
+  readonly registrationForm = this.fb.nonNullable.group({
+    name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(120)]],
+    email: ['', [Validators.required, Validators.email, Validators.maxLength(254)]],
+    password: ['', [Validators.required, Validators.minLength(8), Validators.maxLength(128)]],
+    companyName: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(160)]],
+    companyAddress: ['', [Validators.required, Validators.minLength(5), Validators.maxLength(500)]],
+    companyEmail: ['', [Validators.required, Validators.email, Validators.maxLength(254)]],
+    companyPhone: ['', [Validators.required, Validators.minLength(7), Validators.maxLength(32)]],
+  });
+  isSubmitting = false;
+  errorMessage = '';
+
+  async register(): Promise<void> {
+    if (this.registrationForm.invalid || this.isSubmitting) {
+      this.registrationForm.markAllAsTouched();
+      return;
+    }
+    this.isSubmitting = true;
+    this.errorMessage = '';
+    try {
+      const input: CustomerRegistrationInput = this.registrationForm.getRawValue();
+      await this.authService.signUp(input);
+      await this.router.navigateByUrl('/customer');
+    } catch (error: unknown) {
+      this.errorMessage = error instanceof HttpErrorResponse
+        ? error.error?.error ?? 'Unable to create your account. Please try again.'
+        : 'Unable to create your account. Please try again.';
+    } finally {
+      this.isSubmitting = false;
+    }
+  }
+}
+
+@Component({
   selector: 'app-checkout-page',
   standalone: true,
   imports: [CommonModule, ReactiveFormsModule, RouterLink],
@@ -1146,6 +1377,7 @@ export class LoginPage implements AfterViewInit {
       <div class="order-success" role="status">
         <h2>Order request submitted</h2>
         <p>Reference: <strong>{{ successOrderId }}</strong>. Staff will review the order and confirm availability and delivery.</p>
+        <a class="btn btn-primary" [routerLink]="['/customer/order', successOrderId]">Track this order</a>
         <a class="btn btn-primary" routerLink="/catalog">Browse more products</a>
       </div>
     }
@@ -1389,7 +1621,14 @@ export class CheckoutPage implements OnInit {
   ngOnInit(): void {
     const user = this.authService.currentUser;
     if (user) {
-      this.orderForm.patchValue({ companyContactName: user.name, companyEmail: user.email });
+      this.orderForm.patchValue({
+        companyName: user.companyName ?? '',
+        companyAddress: user.companyAddress ?? '',
+        companyContactName: user.companyContactName || user.name,
+        companyEmail: user.companyEmail || user.email,
+        companyPhone: user.companyPhone || user.phone,
+        deliveryLocation: user.companyAddress || user.address,
+      });
     }
     this.loadCart();
   }
@@ -1486,35 +1725,43 @@ export class CheckoutPage implements OnInit {
     <div class="stats-grid">
       <div class="stats-card"><span>Open requests</span><strong>{{ openOrders }}</strong></div>
       <div class="stats-card"><span>Confirmed</span><strong>{{ confirmedOrders }}</strong></div>
-      <div class="stats-card"><span>Next delivery</span><strong>{{ nextDeliveryLabel }}</strong></div>
+      <div class="stats-card"><span>Next requested date</span><strong>{{ nextDeliveryLabel }}</strong></div>
     </div>
 
     <div class="boxed-section">
       <div class="section-header compact">
         <h2>Recent orders</h2>
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Order</th>
-              <th>Status</th>
-              <th>Preferred date</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (order of orders; track order.id) {
+      @if (isLoading) {
+        <div class="empty-state">Loading your orders...</div>
+      } @else if (errorMessage) {
+        <div class="empty-state" role="alert">{{ errorMessage }}</div>
+      } @else if (orders.length === 0) {
+        <div class="empty-state">You have not submitted any orders yet.</div>
+      } @else {
+        <div class="table-wrap">
+          <table>
+            <thead>
               <tr>
-                <td>{{ order.id }}</td>
-                <td><span class="status-badge">{{ order.status }}</span></td>
-                <td>{{ order.requestedDeliveryDate | date: 'MMM d, y, h:mm a' }}</td>
-                <td><a [routerLink]="['/customer/order', order.id]">View</a></td>
+                <th>Order</th>
+                <th>Status</th>
+                <th>Preferred date</th>
+                <th>Action</th>
               </tr>
-            }
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              @for (order of orders; track order.id) {
+                <tr>
+                  <td>{{ order.id }}</td>
+                  <td><span [class]="'status-badge status-' + order.status.toLowerCase()">{{ order.status }}</span></td>
+                  <td>{{ order.requestedDeliveryDate | date: 'MMM d, y, h:mm a' }}</td>
+                  <td><a [routerLink]="['/customer/order', order.id]">Track order</a></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
     </div>
   `,
   styles: [`
@@ -1542,22 +1789,32 @@ export class CheckoutPage implements OnInit {
       padding: 1rem 1.2rem;
       border: 1px solid rgba(49,88,62,0.12);
     }
-    .status-badge {
-      display: inline-flex;
-      padding: 0.3rem 0.7rem;
-      border-radius: 999px;
-      background: #ecf5ee;
-      color: #1b5f3a;
-      font-weight: 700;
-    }
     @media (max-width: 760px) { .stats-grid { grid-template-columns: 1fr; } }
   `],
 })
-export class CustomerDashboardPage {
+export class CustomerDashboardPage implements OnInit {
   private readonly authService = inject(DemoAuthService);
-  private readonly store = inject(SilkMartDemoService);
+  private readonly ordersService = inject(OrdersService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   readonly currentUser = this.authService.currentUser;
-  readonly orders = this.currentUser ? this.store.getCustomerOrders(this.currentUser.id) : [];
+  orders: OrderRecord[] = [];
+  isLoading = true;
+  errorMessage = '';
+
+  ngOnInit(): void {
+    this.ordersService.list().subscribe({
+      next: (orders) => {
+        this.orders = orders;
+        this.isLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: () => {
+        this.errorMessage = 'Unable to load your orders. Please try again.';
+        this.isLoading = false;
+        this.changeDetector.markForCheck();
+      },
+    });
+  }
 
   get openOrders(): number {
     return this.orders.filter((order) => order.status !== 'Completed' && order.status !== 'Rejected' && order.status !== 'Cancelled').length;
@@ -1569,32 +1826,41 @@ export class CustomerDashboardPage {
 
   get nextDeliveryLabel(): string {
     const next = this.orders
-      .filter((order) => order.confirmedDeliveryDate)
-      .sort((a, b) => new Date(a.confirmedDeliveryDate ?? a.requestedDeliveryDate).getTime() - new Date(b.confirmedDeliveryDate ?? b.requestedDeliveryDate).getTime())[0];
+      .filter((order) => !['Completed', 'Rejected', 'Cancelled'].includes(order.status))
+      .sort((a, b) => new Date(a.requestedDeliveryDate).getTime() - new Date(b.requestedDeliveryDate).getTime())[0];
 
-    return next ? new Date(next.confirmedDeliveryDate ?? next.requestedDeliveryDate).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : 'TBD';
+    return next ? new Date(next.requestedDeliveryDate).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : 'TBD';
   }
 }
 
 @Component({
   selector: 'app-customer-order-detail-page',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RouterLink],
   template: `
-    @if (order) {
+    @if (isLoading) {
+      <div class="empty-state">Loading order details...</div>
+    } @else if (errorMessage) {
+      <div class="empty-state" role="alert">{{ errorMessage }}</div>
+    } @else if (order) {
       <section class="detail-shell">
         <div class="header-row">
           <div>
             <span class="eyebrow">Order detail</span>
             <h1>{{ order.id }}</h1>
           </div>
-          <span class="status-badge">{{ order.status }}</span>
+          <span [class]="'status-badge status-' + order.status.toLowerCase()">{{ order.status }}</span>
         </div>
+        <a class="back-link" routerLink="/customer">Back to my orders</a>
 
         <div class="detail-grid">
           <div class="panel">
             <h3>Order summary</h3>
             <ul class="info-list">
+              <li><span>Company</span><strong>{{ order.companyName || 'Not provided' }}</strong></li>
+              <li><span>Contact person</span><strong>{{ order.companyContactName || currentCustomerName }}</strong></li>
+              <li><span>Company email</span><strong>{{ order.companyEmail || 'Not provided' }}</strong></li>
+              <li><span>Company phone</span><strong>{{ order.companyPhone || 'Not provided' }}</strong></li>
               <li><span>Requested date</span><strong>{{ order.requestedDeliveryDate | date: 'MMM d, y, h:mm a' }}</strong></li>
               <li><span>Confirmed date</span><strong>{{ order.confirmedDeliveryDate ? (order.confirmedDeliveryDate | date: 'MMM d, y, h:mm a') : 'Not confirmed yet' }}</strong></li>
               <li><span>Delivery location</span><strong>{{ order.deliveryLocation }}</strong></li>
@@ -1614,20 +1880,24 @@ export class CustomerDashboardPage {
 
         <div class="panel">
           <h3>Status timeline</h3>
-          <div class="timeline">
-            @for (entry of order.statusHistory; track entry.timestamp) {
-              <div class="timeline-item">
-                <div class="dot"></div>
-                <div>
-                  <strong>{{ entry.label }}</strong>
-                  <small>{{ entry.timestamp | date: 'MMM d, y, h:mm a' }}</small>
-                  @if (entry.note) {
-                    <p>{{ entry.note }}</p>
-                  }
+          @if (order.statusHistory.length > 0) {
+            <div class="timeline">
+              @for (entry of order.statusHistory; track entry.timestamp) {
+                <div class="timeline-item">
+                  <div class="dot"></div>
+                  <div>
+                    <strong>{{ entry.label }}</strong>
+                    <small>{{ entry.timestamp | date: 'MMM d, y, h:mm a' }}</small>
+                    @if (entry.note) {
+                      <p>{{ entry.note }}</p>
+                    }
+                  </div>
                 </div>
-              </div>
-            }
-          </div>
+              }
+            </div>
+          } @else {
+            <p>No tracking updates were recorded for this order.</p>
+          }
         </div>
       </section>
     } @else {
@@ -1637,6 +1907,7 @@ export class CustomerDashboardPage {
   styles: [`
     .detail-shell { display: flex; flex-direction: column; gap: 1.2rem; }
     .header-row { display: flex; justify-content: space-between; align-items: center; }
+    .back-link { color: #1b5f3a; font-weight: 700; }
     .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
     .panel {
       background: rgba(255,255,255,0.84);
@@ -1666,10 +1937,32 @@ export class CustomerDashboardPage {
     @media (max-width: 760px) { .detail-grid { grid-template-columns: 1fr; } }
   `],
 })
-export class CustomerOrderDetailPage {
+export class CustomerOrderDetailPage implements OnInit {
+  private readonly authService = inject(DemoAuthService);
   private readonly route = inject(ActivatedRoute);
-  private readonly store = inject(SilkMartDemoService);
-  readonly order = this.store.getOrderById(this.route.snapshot.params['id']);
+  private readonly ordersService = inject(OrdersService);
+  order: OrderRecord | null = null;
+  isLoading = true;
+  errorMessage = '';
+
+  get currentCustomerName(): string {
+    return this.authService.currentUser?.name ?? 'Not provided';
+  }
+
+  ngOnInit(): void {
+    this.ordersService.get(this.route.snapshot.params['id']).subscribe({
+      next: (order) => {
+        this.order = order;
+        this.isLoading = false;
+      },
+      error: (error) => {
+        this.errorMessage = error.status === 404
+          ? 'Order not found.'
+          : 'Unable to load this order. Please try again.';
+        this.isLoading = false;
+      },
+    });
+  }
 }
 
 @Component({
@@ -1689,7 +1982,7 @@ export class CustomerOrderDetailPage {
     </section>
 
     <div class="stats-grid">
-      <div class="stats-card"><span>Pending orders</span><strong>{{ summary.pending }}</strong></div>
+      <div class="stats-card"><span>Pending orders</span><strong>{{ pendingOrderCount }}</strong></div>
       <div class="stats-card"><span>Stock alerts</span><strong>{{ summary.lowStock }}</strong></div>
       <div class="stats-card"><span>Upcoming deliveries</span><strong>{{ summary.upcomingDeliveries }}</strong></div>
     </div>
@@ -1721,14 +2014,22 @@ export class CustomerOrderDetailPage {
             </tr>
           </thead>
           <tbody>
-            @for (order of orders; track order.id) {
-              <tr>
-                <td>{{ order.id }}</td>
-                <td>{{ order.customerName }}</td>
-                <td>{{ order.status }}</td>
-                <td>{{ order.requestedDeliveryDate | date: 'MMM d, y' }}</td>
-                <td><a [routerLink]="['/staff/order', order.id]">Open</a></td>
-              </tr>
+            @if (isLoading) {
+              <tr><td colspan="5">Loading orders...</td></tr>
+            } @else if (errorMessage) {
+              <tr><td colspan="5" role="alert">{{ errorMessage }}</td></tr>
+            } @else if (orders.length === 0) {
+              <tr><td colspan="5">There are no orders to review.</td></tr>
+            } @else {
+              @for (order of orders; track order.id) {
+                <tr>
+                  <td>{{ order.id }}</td>
+                  <td>{{ order.customerName }}</td>
+                  <td>{{ order.status }}</td>
+                  <td>{{ order.requestedDeliveryDate | date: 'MMM d, y' }}</td>
+                  <td><a [routerLink]="['/staff/order', order.id]">Open</a></td>
+                </tr>
+              }
             }
           </tbody>
         </table>
@@ -1767,30 +2068,63 @@ export class CustomerOrderDetailPage {
 })
 export class StaffDashboardPage {
   private readonly store = inject(SilkMartDemoService);
+  private readonly ordersService = inject(OrdersService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   readonly summary = this.store.getDashboardSummary();
-  readonly orders = this.store.getAllOrders();
+  orders: OrderRecord[] = [];
+  isLoading = true;
+  errorMessage = '';
+
+  constructor() {
+    this.ordersService.list().subscribe({
+      next: (orders) => {
+        this.orders = orders;
+        this.isLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: () => {
+        this.errorMessage = 'Unable to load the order queue. Please try again.';
+        this.isLoading = false;
+        this.changeDetector.markForCheck();
+      },
+    });
+  }
+
+  get pendingOrderCount(): number {
+    return this.orders.filter((order) => order.status === 'Pending').length;
+  }
 }
 
 @Component({
   selector: 'app-staff-order-detail-page',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RouterLink],
   template: `
-    @if (order) {
+    @if (isLoading) {
+      <div class="empty-state">Loading order details...</div>
+    } @else if (errorMessage && !order) {
+      <div class="empty-state" role="alert">{{ errorMessage }}</div>
+    } @else if (order) {
       <section class="detail-shell">
         <div class="header-row">
           <div>
             <span class="eyebrow">Staff review</span>
             <h1>{{ order.id }}</h1>
           </div>
-          <span class="status-badge">{{ order.status }}</span>
+          <span [class]="'status-badge status-' + order.status.toLowerCase()">{{ order.status }}</span>
         </div>
+        <a class="back-link" routerLink="/staff">Back to order queue</a>
 
         <div class="detail-grid">
           <div class="panel">
             <h3>Customer request</h3>
             <ul class="info-list">
               <li><span>Customer</span><strong>{{ order.customerName }}</strong></li>
+              <li><span>Company</span><strong>{{ order.companyName || 'Not provided' }}</strong></li>
+              <li><span>Contact person</span><strong>{{ order.companyContactName || order.customerName }}</strong></li>
+              <li><span>Company address</span><strong>{{ order.companyAddress || 'Not provided' }}</strong></li>
+              <li><span>Company email</span><strong>{{ order.companyEmail || 'Not provided' }}</strong></li>
+              <li><span>Company phone</span><strong>{{ order.companyPhone || 'Not provided' }}</strong></li>
               <li><span>Requested delivery</span><strong>{{ order.requestedDeliveryDate | date: 'MMM d, y, h:mm a' }}</strong></li>
               <li><span>Location</span><strong>{{ order.deliveryLocation }}</strong></li>
               <li><span>Notes</span><strong>{{ order.notes || 'No notes' }}</strong></li>
@@ -1803,9 +2137,12 @@ export class StaffDashboardPage {
               <textarea [value]="decisionNote" (input)="decisionNote = $any($event.target).value"></textarea>
             </label>
             <div class="action-row">
-              <button class="btn btn-primary" type="button" (click)="applyStatus('Confirmed')">Confirm</button>
-              <button class="btn btn-secondary" type="button" (click)="applyStatus('Rejected')">Reject</button>
+              @for (action of availableActions; track action.status) {
+                <button class="btn btn-primary" type="button" [disabled]="isUpdating"
+                  (click)="applyStatus(action.status)">{{ isUpdating ? 'Saving...' : action.label }}</button>
+              }
             </div>
+            @if (errorMessage) { <p class="error-box" role="alert">{{ errorMessage }}</p> }
           </div>
         </div>
 
@@ -1825,6 +2162,7 @@ export class StaffDashboardPage {
   `,
   styles: [`
     .detail-shell { display: flex; flex-direction: column; gap: 1rem; }
+    .back-link { color: #1b5f3a; font-weight: 700; }
     .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
     .panel {
       background: rgba(255,255,255,0.85);
@@ -1851,29 +2189,69 @@ export class StaffDashboardPage {
       font: inherit;
       background: white;
     }
-    .action-row { display: flex; gap: 0.75rem; margin-top: 1rem; }
+    .action-row { display: flex; gap: 0.75rem; margin-top: 1rem; flex-wrap: wrap; }
     .line-item { display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid rgba(57,84,63,0.1); }
     @media (max-width: 760px) { .detail-grid { grid-template-columns: 1fr; } }
   `],
 })
 export class StaffOrderDetailPage {
   private readonly route = inject(ActivatedRoute);
-  private readonly store = inject(SilkMartDemoService);
-  private readonly router = inject(Router);
+  private readonly ordersService = inject(OrdersService);
 
-  order = this.store.getOrderById(this.route.snapshot.params['id']);
+  order: OrderRecord | null = null;
+  isLoading = true;
+  isUpdating = false;
+  errorMessage = '';
   decisionNote = '';
 
-  applyStatus(status: OrderStatus): void {
-    if (!this.order) {
-      return;
-    }
+  constructor() {
+    this.ordersService.get(this.route.snapshot.params['id']).subscribe({
+      next: (order) => {
+        this.order = order;
+        this.isLoading = false;
+      },
+      error: (error) => {
+        this.errorMessage = error.status === 404
+          ? 'Order not found.'
+          : 'Unable to load this order. Please try again.';
+        this.isLoading = false;
+      },
+    });
+  }
 
-    const result = this.store.updateOrderStatus(this.order.id, status, this.decisionNote || `Updated to ${status} by staff.`, 'Alicia Ramos');
-    if (result) {
-      this.order = result;
-      this.router.navigateByUrl('/staff');
-    }
+  get availableActions(): Array<{ status: OrderStatus; label: string }> {
+    if (!this.order) return [];
+    const transitions: Record<OrderStatus, OrderStatus[]> = {
+      Pending: ['Confirmed', 'Rejected', 'Cancelled'],
+      Confirmed: ['Processing', 'Rejected', 'Cancelled'],
+      Processing: ['Ready', 'Cancelled'],
+      Ready: ['Scheduled', 'Cancelled'],
+      Scheduled: ['Completed', 'Cancelled'],
+      Completed: [],
+      Rejected: [],
+      Cancelled: [],
+    };
+    return transitions[this.order.status].map((status) => ({
+      status,
+      label: status === 'Confirmed' ? 'Confirm' : status === 'Rejected' ? 'Reject' : `Mark ${status}`,
+    }));
+  }
+
+  applyStatus(status: OrderStatus): void {
+    if (!this.order || this.isUpdating) return;
+    this.isUpdating = true;
+    this.errorMessage = '';
+    this.ordersService.updateStatus(this.order.id, status, this.decisionNote.trim()).subscribe({
+      next: (order) => {
+        this.order = order;
+        this.decisionNote = '';
+        this.isUpdating = false;
+      },
+      error: (error) => {
+        this.errorMessage = error.error?.error ?? 'Unable to update the order status. Please try again.';
+        this.isUpdating = false;
+      },
+    });
   }
 }
 
@@ -1889,43 +2267,80 @@ export class StaffOrderDetailPage {
       </div>
       <a class="btn btn-primary" routerLink="/staff">Back to dashboard</a>
     </section>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Item code</th>
-            <th>Category</th>
-            <th>Quantity</th>
-            <th>Low threshold</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (item of inventory; track item.id) {
+    @if (inventoryLoading) {
+      <div class="empty-state">Loading published catalog inventory...</div>
+    } @else if (inventoryError) {
+      <div class="error-box">{{ inventoryError }}</div>
+    } @else if (publishedProducts.length === 0) {
+      <div class="empty-state">No published catalog items are currently available for inventory monitoring.</div>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
             <tr>
-              <td>{{ item.itemCode }}</td>
-              <td>{{ item.category }}</td>
-              <td>{{ item.quantity }} {{ item.unit }}</td>
-              <td>{{ item.lowStockThreshold }}</td>
-              <td>
-                <span class="status-badge {{ item.quantity <= item.lowStockThreshold ? 'warn' : 'ok' }}">
-                  {{ item.quantity <= item.lowStockThreshold ? 'Low stock' : 'Healthy' }}
-                </span>
-              </td>
+              <th>Item code</th>
+              <th>Category</th>
+              <th>Quantity</th>
+              <th>Low threshold</th>
+              <th>Status</th>
             </tr>
-          }
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            @for (item of publishedProducts; track item.id) {
+              @let status = getInventoryStatus(item);
+              <tr>
+                <td><code>{{ item.id }}</code></td>
+                <td>{{ item.category }}</td>
+                <td>{{ item.availability === null ? 'Not set' : item.availability + ' ' + item.unit }}</td>
+                <td>{{ item.lowStockThreshold === null ? 'Not set' : item.lowStockThreshold + ' ' + item.unit }}</td>
+                <td>
+                  <span class="status-badge {{ status.className }}">{{ status.label }}</span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
   `,
   styles: [`
     .status-badge.warn { background: #fff1d9; color: #8a5a1b; }
     .status-badge.ok { background: #ebf7ee; color: #215f3d; }
+    .status-badge.unknown { background: #edf0ed; color: #5c665e; }
+    code { color: var(--silk-forest-deep); font-size: 0.9em; }
   `],
 })
-export class InventoryPage {
-  private readonly store = inject(SilkMartDemoService);
-  readonly inventory = this.store.getInventoryOverview();
+export class InventoryPage implements OnInit {
+  private readonly http = inject(HttpClient);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  publishedProducts: Product[] = [];
+  inventoryLoading = true;
+  inventoryError = '';
+
+  ngOnInit(): void {
+    this.http.get<Product[]>('http://127.0.0.1:4000/api/catalog').subscribe({
+      next: (products) => {
+        this.publishedProducts = products.filter(
+          (product) => product.isPublished && product.status === 'published' && !product.isArchived,
+        );
+        this.inventoryLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error) => {
+        this.inventoryError = error.error?.error ?? 'Unable to load published catalog inventory.';
+        this.inventoryLoading = false;
+        this.changeDetector.markForCheck();
+      },
+    });
+  }
+
+  getInventoryStatus(product: Product): { label: string; className: 'warn' | 'ok' | 'unknown' } {
+    if (product.availability === null) return { label: 'Quantity not set', className: 'unknown' };
+    if (product.lowStockThreshold === null) return { label: 'Threshold not set', className: 'unknown' };
+    return product.availability <= product.lowStockThreshold
+      ? { label: 'Low stock', className: 'warn' }
+      : { label: 'Healthy', className: 'ok' };
+  }
 }
 
 @Component({

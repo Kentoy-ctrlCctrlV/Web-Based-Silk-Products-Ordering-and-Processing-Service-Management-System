@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import type { ProductRecord, UserRecord, UserRole } from './domain';
@@ -13,6 +14,9 @@ db.exec(`
     id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
     password_hash TEXT, role TEXT NOT NULL CHECK(role IN ('customer','staff','admin')),
     google_subject TEXT UNIQUE, phone TEXT DEFAULT '', address TEXT DEFAULT '',
+    company_name TEXT NOT NULL DEFAULT '', company_address TEXT NOT NULL DEFAULT '',
+    company_contact_name TEXT NOT NULL DEFAULT '', company_email TEXT NOT NULL DEFAULT '',
+    company_phone TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS catalog (
@@ -42,6 +46,11 @@ db.exec(`
     company_phone TEXT NOT NULL DEFAULT '',
     FOREIGN KEY(customer_id) REFERENCES users(id)
   );
+  CREATE TABLE IF NOT EXISTS order_status_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT NOT NULL, status TEXT NOT NULL,
+    label TEXT NOT NULL, timestamp TEXT NOT NULL, note TEXT DEFAULT '', actor TEXT NOT NULL,
+    FOREIGN KEY(order_id) REFERENCES orders(id) ON DELETE CASCADE
+  );
   CREATE TABLE IF NOT EXISTS order_items (
     order_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL,
     product_description TEXT NOT NULL DEFAULT '',
@@ -57,6 +66,11 @@ const migrations: Array<{ table: string; column: string; definition: string }> =
   { table: 'orders', column: 'company_email', definition: "TEXT NOT NULL DEFAULT ''" },
   { table: 'orders', column: 'company_phone', definition: "TEXT NOT NULL DEFAULT ''" },
   { table: 'order_items', column: 'product_description', definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: 'users', column: 'company_name', definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: 'users', column: 'company_address', definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: 'users', column: 'company_contact_name', definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: 'users', column: 'company_email', definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: 'users', column: 'company_phone', definition: "TEXT NOT NULL DEFAULT ''" },
 ];
 for (const migration of migrations) {
   const columns = db.pragma(`table_info(${migration.table})`) as Array<{ name: string }>;
@@ -76,9 +90,10 @@ if (!db.prepare('SELECT 1 FROM users LIMIT 1').get()) {
   addUser.run({ id:'staff-001', name:'Staff Reviewer', email:'staff@ptri.demo',
     passwordHash:bcrypt.hashSync('staff123',12), role:'staff',
     phone:'+63 920 000 0000', address:'PTRI Technology Center', createdAt:new Date().toISOString() });
-  addUser.run({ id:'admin-001', name:'System Administrator', email:'admin@ptri.demo',
-    passwordHash:bcrypt.hashSync('admin123',12), role:'admin',
-    phone:'+63 930 000 0000', address:'PTRI HQ', createdAt:new Date().toISOString() });
+}
+const legacyAdmin = db.prepare("SELECT password_hash FROM users WHERE id='admin-001' AND email='admin@ptri.demo'").get() as { password_hash: string } | undefined;
+if (legacyAdmin?.password_hash && bcrypt.compareSync('admin123', legacyAdmin.password_hash)) {
+  db.prepare("DELETE FROM users WHERE id='admin-001' AND email='admin@ptri.demo'").run();
 }
 
 export function getUserByEmail(email: string): UserRecord | undefined {
@@ -88,6 +103,34 @@ export function getUserByEmail(email: string): UserRecord | undefined {
 export function getUserById(id: string): UserRecord | undefined {
   const row = db.prepare('SELECT * FROM users WHERE id=?').get(id) as any;
   return row ? mapUser(row) : undefined;
+}
+export function createCustomerUser(input: {
+  name:string; email:string; passwordHash:string; companyName:string; companyAddress:string;
+  companyEmail:string; companyPhone:string;
+}): UserRecord | undefined {
+  const result=db.prepare(`INSERT INTO users(
+    id,name,email,password_hash,role,phone,address,company_name,company_address,
+    company_contact_name,company_email,company_phone,created_at
+  ) VALUES(?,?,?,?,'customer',?,?,?,?,?,?,?,?)
+  ON CONFLICT(email) DO NOTHING`).run(
+    `customer-${randomUUID()}`,input.name,input.email,input.passwordHash,input.companyPhone,
+    input.companyAddress,input.companyName,input.companyAddress,input.name,input.companyEmail,
+    input.companyPhone,new Date().toISOString(),
+  );
+  return result.changes===0?undefined:getUserByEmail(input.email);
+}
+export function provisionAdminAccount(input:{name:string;email:string;passwordHash:string}):void {
+  const existing=db.prepare('SELECT id FROM users WHERE lower(email)=lower(?)').get(input.email) as {id:string}|undefined;
+  if(existing){
+    db.prepare(`UPDATE users SET name=?,password_hash=?,role='admin',google_subject=NULL,phone='',address='',
+      company_name='',company_address='',company_contact_name='',company_email='',company_phone=''
+      WHERE id=?`).run(input.name,input.passwordHash,existing.id);
+    return;
+  }
+  db.prepare(`INSERT INTO users(id,name,email,password_hash,role,created_at)
+    VALUES(?,?,?,?,'admin',?)`).run(
+      `admin-${randomUUID()}`,input.name,input.email,input.passwordHash,new Date().toISOString(),
+    );
 }
 export function upsertGoogleUser(profile: { sub:string; name:string; email:string }): UserRecord {
   const linked = db.prepare('SELECT * FROM users WHERE google_subject=?').get(profile.sub) as any;
@@ -113,7 +156,10 @@ export function upsertGoogleUser(profile: { sub:string; name:string; email:strin
 }
 function mapUser(row:any): UserRecord {
   return { id:row.id,name:row.name,email:row.email,passwordHash:row.password_hash ?? '',
-    role:row.role,phone:row.phone ?? '',address:row.address ?? '',createdAt:row.created_at };
+    role:row.role,phone:row.phone ?? '',address:row.address ?? '',
+    companyName:row.company_name??'',companyAddress:row.company_address??'',
+    companyContactName:row.company_contact_name??'',companyEmail:row.company_email??'',
+    companyPhone:row.company_phone??'',createdAt:row.created_at };
 }
 function mapProduct(row:any): ProductRecord {
   return { id:row.id,name:row.name,category:row.category,description:row.description,

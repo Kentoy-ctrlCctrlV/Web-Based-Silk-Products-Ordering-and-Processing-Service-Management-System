@@ -38,6 +38,11 @@ export interface UserRecord {
   role: UserRole;
   phone: string;
   address: string;
+  companyName: string;
+  companyAddress: string;
+  companyContactName: string;
+  companyEmail: string;
+  companyPhone: string;
   createdAt: string;
 }
 
@@ -121,5 +126,4 @@ export function canReserveStock(available: number, requested: number): boolean {
 export const demoCredentialUsers = [
   { email: 'customer@demo.com', role: 'customer', password: 'customer123' },
   { email: 'staff@ptri.demo', role: 'staff', password: 'staff123' },
-  { email: 'admin@ptri.demo', role: 'admin', password: 'admin123' },
 ] as const;

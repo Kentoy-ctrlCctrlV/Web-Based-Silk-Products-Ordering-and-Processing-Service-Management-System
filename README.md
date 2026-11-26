@@ -8,7 +8,9 @@ Important: this application is not a launch-ready public PTRI service and must n
 
 The system supports:
 - Customer browsing and order request workflows.
+- Customer self-registration with saved company details for future orders.
 - Customer carts, company details at checkout, order submission, and inventory reservation.
+- Customer order tracking with a persisted status timeline and staff review updates.
 - Staff order review, stock checks, delivery scheduling, and inventory operations.
 - Administrative controls with role-based access and audit-minded operations.
 - Catalog management that keeps unverified product records hidden from customers.
@@ -19,7 +21,7 @@ The system supports:
 - Frontend: Angular 22 with standalone components and route-based pages.
 - Backend: Express API with JWT-based authorization and domain validation.
 - Validation: Zod request schemas and server-side domain checks.
-- Data model: typed TypeScript domain model with SQLite-backed user, catalog, cart, and order persistence.
+- Data model: typed TypeScript domain model with SQLite-backed user, catalog, cart, order, and order-status history persistence.
 - Test coverage: domain-level validation tests for order transitions, stock handling, and catalog publication rules.
 
 ## Current status and production blockers
@@ -112,6 +114,21 @@ PTRI or DOST email domains without confirmation. The same Google Web Client ID i
 verify ID tokens and by the frontend to render Google's official sign-in button. Restart the backend after
 editing `.env`.
 
+### Administrator provisioning
+
+Administrator credentials are not stored in source code or committed to Git. Add the approved accounts to
+`ADMIN_ACCOUNTS_JSON` in the ignored local `.env` file as a JSON array of `name`, `email`, and `password`
+objects, then run:
+
+```bash
+npm run provision:admins
+```
+
+The provisioning command hashes passwords with bcrypt before storing them. Run it separately for each
+environment because local SQLite databases are excluded from Git. Customer self-registration always creates
+customer-role accounts; it cannot grant staff or administrator access. Use unique, strong passwords and rotate
+any temporary credentials before a real deployment.
+
 ## Database, persistence, and schema notes
 
 The local backend stores users, catalog records, carts, and orders in SQLite at `server/data/silkmart.db` by default. Local database files and staff-uploaded product images are excluded from Git; use a persistent volume or managed storage for deployments.
@@ -184,7 +201,7 @@ This project documents a secure design but does not claim institutional complian
 
 - This repository does not include a production deployment or hosting environment.
 - Official PTRI product catalog and pricing data were not available in a verifiable form during implementation.
-- The default credentials are test fixtures only and are not production identities.
+- Customer and staff demo credentials are test fixtures only; administrator access must be explicitly provisioned.
 - The system should be treated as a secure prototype framework pending PTRI approval.
 
 ## Validation executed
