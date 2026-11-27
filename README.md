@@ -79,7 +79,7 @@ Example:
 
 ```env
 PORT=4000
-FRONTEND_ORIGIN=http://127.0.0.1:4200
+FRONTEND_ORIGIN=http://127.0.0.1:4200,http://localhost:4200
 PUBLIC_API_ORIGIN=http://127.0.0.1:4000
 DATABASE_PATH=./server/data/silkmart.db
 JWT_SECRET=replace-with-a-long-random-secret
@@ -96,13 +96,13 @@ The backend supports legitimate Google Identity Services authentication.
 1. In Google Cloud Console, create or select a project.
 2. Configure an OAuth consent screen for the institution's approved organization.
 3. Create a Web OAuth 2.0 client.
-4. Add `http://127.0.0.1:4200` and any deployed frontend origin to Authorized JavaScript origins.
+4. Add `http://127.0.0.1:4200`, `http://localhost:4200`, and any deployed frontend origin to Authorized JavaScript origins.
 5. Copy `.env.example` to `.env` and set these server environment variables:
 
 ```env
 GOOGLE_CLIENT_ID=your-google-web-client-id.apps.googleusercontent.com
 AUTHORIZED_GOOGLE_DOMAINS=your-authorized-institutional-domain.gov.ph
-FRONTEND_ORIGIN=http://127.0.0.1:4200
+FRONTEND_ORIGIN=http://127.0.0.1:4200,http://localhost:4200
 JWT_SECRET=replace-with-a-long-random-secret
 DATABASE_PATH=./server/data/silkmart.db
 PORT=4000
@@ -156,6 +156,26 @@ No user should be able to grant themselves staff or admin permissions. This is a
 AI-assisted features are not enabled by default. The application reports: "AI features are not configured." In a production deployment, any AI provider must be explicitly configured by an authorized administrator and credentials must remain on the server.
 
 Customer personal data must not be sent to an AI provider unless approved policy, notice, and consent requirements are in place. AI must never independently approve orders, change prices, or modify inventory.
+
+## Customer and administrator messaging
+
+Signed-in customers can start an inquiry, view their own conversation history, and reply to an administrator. Administrators can view the customer inquiry inbox and reply. The Angular app refreshes conversations periodically while open.
+
+The API persists conversations and individual messages in SQLite. Its database setup creates the `conversations` and `conversation_messages` tables and indexes if they do not already exist. API authorization limits customers to their own conversations; only administrator accounts can view every customer conversation. Staff-only accounts do not have message inbox access. These checks are enforced by the API in addition to the frontend route guards.
+
+## Running locally
+
+Run the API and Angular frontend in separate terminals from the project directory:
+
+```bash
+npm run server
+```
+
+```bash
+npm start
+```
+
+Open `http://localhost:4200/`. Customers use **Messages** in the navigation; administrators use **Customer messages**.
 
 ## Catalog source and verification report
 

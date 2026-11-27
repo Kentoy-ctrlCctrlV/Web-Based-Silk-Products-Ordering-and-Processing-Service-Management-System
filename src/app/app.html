@@ -27,8 +27,10 @@
         <a routerLink="/catalog" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">Catalog</a>
         <a *ngIf="isCustomer" routerLink="/checkout" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">Cart / checkout</a>
         <a *ngIf="isCustomer" routerLink="/customer" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">My orders</a>
+        <a *ngIf="isCustomer" routerLink="/messages" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">Messages</a>
         <a *ngIf="isStaff || isAdmin" routerLink="/staff" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">Staff</a>
         <a *ngIf="isAdmin" routerLink="/staff/catalog" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">Catalog admin</a>
+        <a *ngIf="isAdmin" routerLink="/admin/messages" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">Customer messages</a>
       </nav>
 
       <div class="user-actions">

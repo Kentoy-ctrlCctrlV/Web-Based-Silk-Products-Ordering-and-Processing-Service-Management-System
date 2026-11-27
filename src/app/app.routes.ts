@@ -16,7 +16,8 @@ import {
   StaffDashboardPage,
   StaffOrderDetailPage,
 } from './pages/silk-pages';
-import { CustomerGuard, StaffGuard } from './guards/role.guard';
+import { MessagesPage } from './pages/messages.page';
+import { AdminGuard, CustomerGuard, StaffGuard } from './guards/role.guard';
 
 export const routes: Routes = [
   { path: '', component: LandingPage },
@@ -27,6 +28,8 @@ export const routes: Routes = [
   { path: 'checkout', component: CheckoutPage, canActivate: [CustomerGuard] },
   { path: 'customer', component: CustomerDashboardPage, canActivate: [CustomerGuard] },
   { path: 'customer/order/:id', component: CustomerOrderDetailPage, canActivate: [CustomerGuard] },
+  { path: 'messages', component: MessagesPage, canActivate: [CustomerGuard] },
+  { path: 'admin/messages', component: MessagesPage, canActivate: [AdminGuard] },
   { path: 'staff', component: StaffDashboardPage, canActivate: [StaffGuard] },
   { path: 'staff/catalog', component: CatalogManagementPage, canActivate: [StaffGuard] },
   { path: 'staff/order/:id', component: StaffOrderDetailPage, canActivate: [StaffGuard] },

@@ -38,3 +38,20 @@ export class StaffGuard implements CanActivate {
     return false;
   }
 }
+
+@Injectable({ providedIn: 'root' })
+export class AdminGuard implements CanActivate {
+  constructor(
+    private readonly authService: DemoAuthService,
+    private readonly router: Router,
+  ) {}
+
+  canActivate(): boolean {
+    if (this.authService.currentUser?.role === 'admin') {
+      return true;
+    }
+
+    this.router.navigateByUrl('/login');
+    return false;
+  }
+}

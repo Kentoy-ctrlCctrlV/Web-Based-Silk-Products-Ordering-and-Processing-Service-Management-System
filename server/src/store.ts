@@ -57,6 +57,22 @@ db.exec(`
     quantity INTEGER NOT NULL CHECK(quantity > 0), unit_price REAL NOT NULL,
     FOREIGN KEY(order_id) REFERENCES orders(id) ON DELETE CASCADE
   );
+  CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY, customer_id TEXT NOT NULL, subject TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    FOREIGN KEY(customer_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+  CREATE TABLE IF NOT EXISTS conversation_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL,
+    sender_id TEXT NOT NULL, sender_role TEXT NOT NULL CHECK(sender_role IN ('customer','admin')),
+    body TEXT NOT NULL, created_at TEXT NOT NULL,
+    FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
+    FOREIGN KEY(sender_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS idx_conversations_customer_updated
+    ON conversations(customer_id, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_conversation_messages_thread
+    ON conversation_messages(conversation_id, id);
 `);
 
 const migrations: Array<{ table: string; column: string; definition: string }> = [

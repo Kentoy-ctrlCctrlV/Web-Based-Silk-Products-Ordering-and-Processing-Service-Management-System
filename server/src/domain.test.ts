@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   canAccessOrderRecords,
+  canAccessConversation,
   canReserveStock,
   filterCatalogForRole,
   isValidOrderTransition,
@@ -80,6 +81,13 @@ describe('authorization boundaries', () => {
   it('allows staff and admin to review any order record', () => {
     expect(canAccessOrderRecords('staff', 'staff-1', 'cust-2')).toBe(true);
     expect(canAccessOrderRecords('admin', 'admin-1', 'cust-2')).toBe(true);
+  });
+
+  it('limits conversation access to its customer and administrators', () => {
+    expect(canAccessConversation('customer', 'cust-1', 'cust-1')).toBe(true);
+    expect(canAccessConversation('customer', 'cust-2', 'cust-1')).toBe(false);
+    expect(canAccessConversation('staff', 'staff-1', 'cust-1')).toBe(false);
+    expect(canAccessConversation('admin', 'admin-1', 'cust-1')).toBe(true);
   });
 });
 

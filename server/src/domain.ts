@@ -104,6 +104,10 @@ export function canAccessOrderRecords(role: UserRole, userId: string, targetUser
   return role === 'customer' && userId === targetUserId;
 }
 
+export function canAccessConversation(role: UserRole, userId: string, customerId: string): boolean {
+  return role === 'admin' || (role === 'customer' && userId === customerId);
+}
+
 export function isValidOrderTransition(current: OrderStatus, next: OrderStatus): boolean {
   const allowedTransitions: Record<OrderStatus, OrderStatus[]> = {
     Pending: ['Confirmed', 'Rejected', 'Cancelled'],

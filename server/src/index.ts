@@ -8,7 +8,8 @@ import { z } from 'zod';
 import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
-import { isValidOrderTransition } from './domain';
+import { randomUUID } from 'node:crypto';
+import { canAccessConversation, isValidOrderTransition } from './domain';
 import {
   clearCart, createCustomerUser, db, findCatalogItemById, getCart, getUserByEmail, getUserById,
   createCatalogDraft, listAllCatalogForStaff, listPublishedCatalog, updateCartItem, updateCatalogStatus,
@@ -22,9 +23,11 @@ const app=express();
 const secret=process.env.JWT_SECRET ?? 'development-secret-do-not-use-in-production';
 const googleClientId=process.env.GOOGLE_CLIENT_ID;
 const authorizedDomains=(process.env.AUTHORIZED_GOOGLE_DOMAINS??'').split(',').map(v=>v.trim().toLowerCase()).filter(Boolean);
+const frontendOrigins=(process.env.FRONTEND_ORIGIN??'http://127.0.0.1:4200,http://localhost:4200')
+  .split(',').map(origin=>origin.trim()).filter(Boolean);
 const google=new OAuth2Client(googleClientId);
 
-app.use(cors({origin:process.env.FRONTEND_ORIGIN??'http://127.0.0.1:4200',credentials:true}));
+app.use(cors({origin:frontendOrigins,credentials:true}));
 app.use(express.json({limit:'1mb'}));
 const uploadDirectory=path.join(process.cwd(),'public','uploads','products');
 fs.mkdirSync(uploadDirectory,{recursive:true});
@@ -359,6 +362,100 @@ app.post('/api/orders/:id/status',requireAuth,(req:AuthRequest,res)=>{
   })();
   const updated=db.prepare('SELECT * FROM orders WHERE id=?').get(order.id) as any;
   return res.json(getOrderDetails(updated));
+});
+
+const getConversationDetails=(conversationId:string)=>{
+  const conversation=db.prepare(`SELECT c.id,c.customer_id,c.subject,c.created_at,c.updated_at,
+    u.name AS customer_name,u.email AS customer_email
+    FROM conversations c JOIN users u ON u.id=c.customer_id WHERE c.id=?`).get(conversationId) as any;
+  if(!conversation) return undefined;
+  const messages=db.prepare(`SELECT m.id,m.conversation_id,m.sender_id,m.sender_role,m.body,m.created_at,
+    u.name AS sender_name FROM conversation_messages m JOIN users u ON u.id=m.sender_id
+    WHERE m.conversation_id=? ORDER BY m.id`).all(conversationId) as any[];
+  return {
+    id:conversation.id,
+    customerId:conversation.customer_id,
+    customerName:conversation.customer_name,
+    customerEmail:conversation.customer_email,
+    subject:conversation.subject,
+    createdAt:conversation.created_at,
+    updatedAt:conversation.updated_at,
+    messages:messages.map(message=>({
+      id:message.id,
+      conversationId:message.conversation_id,
+      senderId:message.sender_id,
+      senderRole:message.sender_role,
+      senderName:message.sender_name,
+      body:message.body,
+      createdAt:message.created_at,
+    })),
+  };
+};
+
+app.get('/api/messages',requireAuth,(req:AuthRequest,res)=>{
+  if(!['customer','admin'].includes(req.user!.role))
+    return res.status(403).json({error:'Messaging is available to customer and administrator accounts.'});
+  const rows=req.user!.role==='admin'
+    ?db.prepare(`SELECT c.id,c.customer_id AS customerId,u.name AS customerName,u.email AS customerEmail,
+      c.subject,c.created_at AS createdAt,c.updated_at AS updatedAt,
+      (SELECT body FROM conversation_messages WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1) AS lastMessage
+      FROM conversations c JOIN users u ON u.id=c.customer_id ORDER BY c.updated_at DESC`).all()
+    :db.prepare(`SELECT c.id,c.customer_id AS customerId,u.name AS customerName,u.email AS customerEmail,
+      c.subject,c.created_at AS createdAt,c.updated_at AS updatedAt,
+      (SELECT body FROM conversation_messages WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1) AS lastMessage
+      FROM conversations c JOIN users u ON u.id=c.customer_id
+      WHERE c.customer_id=? ORDER BY c.updated_at DESC`).all(req.user!.sub);
+  return res.json(rows);
+});
+
+app.post('/api/messages',requireAuth,(req:AuthRequest,res)=>{
+  if(req.user!.role!=='customer')
+    return res.status(403).json({error:'Only customer accounts can start an inquiry.'});
+  const parsed=z.object({
+    subject:z.string().trim().min(3).max(120),
+    message:z.string().trim().min(1).max(5000),
+  }).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:'Enter a subject and message (up to 5,000 characters).'});
+  const customer=getUserById(req.user!.sub);
+  if(!customer) return res.status(401).json({error:'Customer account not found.'});
+  const conversationId=`msg-${randomUUID()}`;
+  const now=new Date().toISOString();
+  db.transaction(()=>{
+    db.prepare('INSERT INTO conversations(id,customer_id,subject,created_at,updated_at) VALUES(?,?,?,?,?)')
+      .run(conversationId,customer.id,parsed.data.subject,now,now);
+    db.prepare(`INSERT INTO conversation_messages(conversation_id,sender_id,sender_role,body,created_at)
+      VALUES(?,?,'customer',?,?)`).run(conversationId,customer.id,parsed.data.message,now);
+  })();
+  return res.status(201).json(getConversationDetails(conversationId));
+});
+
+app.get('/api/messages/:id',requireAuth,(req:AuthRequest,res)=>{
+  if(!['customer','admin'].includes(req.user!.role))
+    return res.status(403).json({error:'Messaging is available to customer and administrator accounts.'});
+  const conversationId=Array.isArray(req.params.id)?req.params.id[0]:req.params.id;
+  const conversation=db.prepare('SELECT customer_id FROM conversations WHERE id=?').get(conversationId) as {customer_id:string}|undefined;
+  if(!conversation||!canAccessConversation(req.user!.role,req.user!.sub,conversation.customer_id))
+    return res.status(404).json({error:'Conversation not found.'});
+  return res.json(getConversationDetails(conversationId));
+});
+
+app.post('/api/messages/:id/replies',requireAuth,(req:AuthRequest,res)=>{
+  if(!['customer','admin'].includes(req.user!.role))
+    return res.status(403).json({error:'Messaging is available to customer and administrator accounts.'});
+  const parsed=z.object({message:z.string().trim().min(1).max(5000)})
+    .safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:'Enter a reply of up to 5,000 characters.'});
+  const conversationId=Array.isArray(req.params.id)?req.params.id[0]:req.params.id;
+  const conversation=db.prepare('SELECT customer_id FROM conversations WHERE id=?').get(conversationId) as {customer_id:string}|undefined;
+  if(!conversation||!canAccessConversation(req.user!.role,req.user!.sub,conversation.customer_id))
+    return res.status(404).json({error:'Conversation not found.'});
+  const now=new Date().toISOString();
+  db.transaction(()=>{
+    db.prepare(`INSERT INTO conversation_messages(conversation_id,sender_id,sender_role,body,created_at)
+      VALUES(?,?,?,?,?)`).run(conversationId,req.user!.sub,req.user!.role,parsed.data.message,now);
+    db.prepare('UPDATE conversations SET updated_at=? WHERE id=?').run(now,conversationId);
+  })();
+  return res.json(getConversationDetails(conversationId));
 });
 
 const port=Number(process.env.PORT??4000);
